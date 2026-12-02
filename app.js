@@ -1886,18 +1886,27 @@ function renderActiveWorkoutSession() {
         </div>
 
         <!-- Sets Table / Rows (Hevy-inspired: Set, Previous, KG, Reps, PSE, Check) -->
+        ${(() => {
+          const exType = exObj.exerciseType || 'weight_reps';
+          const showWeightCol = exType !== 'bodyweight_reps' && exType !== 'duration';
+          const weightHeader = exType === 'weighted_bodyweight' ? '+KG' : (exType === 'assisted_bodyweight' ? '-KG' : 'KG');
+          const repsHeader = exType === 'duration' ? 'Tempo (s)' : 'Reps';
+
+          return `
         <div class="mt-4 overflow-x-auto">
           <table class="w-full text-left min-w-[310px]">
             <thead>
               <tr class="text-[10px] uppercase tracking-wider text-zinc-400 border-b border-zinc-800 pb-2">
                 <th class="pb-2 w-9 sm:w-11 text-center">Série</th>
                 <th class="pb-2 w-24 sm:w-28 text-center">Anterior</th>
-                <th class="pb-2 w-16 sm:w-20 text-center">
-                  <span class="inline-flex items-center justify-center gap-1">
-                    <i data-lucide="dumbbell" class="w-3 h-3 text-zinc-400"></i> KG
-                  </span>
-                </th>
-                <th class="pb-2 w-14 sm:w-18 text-center">Reps</th>
+                ${showWeightCol ? `
+                  <th class="pb-2 w-16 sm:w-20 text-center">
+                    <span class="inline-flex items-center justify-center gap-1">
+                      <i data-lucide="dumbbell" class="w-3 h-3 text-zinc-400"></i> ${weightHeader}
+                    </span>
+                  </th>
+                ` : ''}
+                <th class="pb-2 w-14 sm:w-18 text-center">${repsHeader}</th>
                 <th class="pb-2 w-[66px] sm:w-24 text-center">
                   <div class="flex items-center justify-center gap-1 cursor-pointer" onclick="openPseModal()" title="O que é PSE?">
                     <span>PSE</span>
@@ -1918,7 +1927,7 @@ function renderActiveWorkoutSession() {
                   const prevSet = lastSessionSets[sIdx] || null;
                   const suggestion = getSmartSetSuggestion(item.exerciseId, prevSet);
                   const weightPlaceholder = suggestion.suggestedWeight !== '' ? suggestion.suggestedWeight : '0';
-                  const repsPlaceholder = suggestion.suggestedReps !== '' ? suggestion.suggestedReps : '0';
+                  const repsPlaceholder = suggestion.suggestedReps !== '' ? suggestion.suggestedReps : (exType === 'duration' ? '60' : '0');
 
                   return `
                     <tr class="transition-colors ${isCompleted ? 'set-completed' : ''}">
@@ -1933,7 +1942,7 @@ function renderActiveWorkoutSession() {
                       <td class="py-2 text-center px-1">
                         ${prevSet ? `
                           <div class="leading-tight">
-                            <div class="text-xs font-semibold text-zinc-300 whitespace-nowrap">${prevSet.weightKg}kg × ${prevSet.reps}</div>
+                            <div class="text-xs font-semibold text-zinc-300 whitespace-nowrap">${showWeightCol ? `${prevSet.weightKg}kg × ` : ''}${prevSet.reps}${exType === 'duration' ? 's' : ''}</div>
                             <div class="text-[10px] font-mono text-zinc-500 whitespace-nowrap">@ ${prevSet.pse || '8'} pse</div>
                           </div>
                         ` : `
@@ -1942,13 +1951,15 @@ function renderActiveWorkoutSession() {
                       </td>
 
                       <!-- Weight Input (kg) with suggested placeholder -->
-                      <td class="py-2 text-center px-0.5 sm:px-1">
-                        <div class="inline-flex items-center justify-center">
-                          <input type="number" step="0.5" min="0" max="999" placeholder="${weightPlaceholder}" inputmode="decimal" value="${set.weightKg !== '' ? set.weightKg : ''}" oninput="handleWeightInputLive(${exIndex}, ${sIdx}, this.value)" class="w-14 sm:w-20 input-dark rounded-lg px-1 sm:px-2 py-1.5 text-center font-mono font-bold text-sm text-white placeholder:text-zinc-500">
-                        </div>
-                      </td>
+                      ${showWeightCol ? `
+                        <td class="py-2 text-center px-0.5 sm:px-1">
+                          <div class="inline-flex items-center justify-center">
+                            <input type="number" step="0.5" min="0" max="999" placeholder="${weightPlaceholder}" inputmode="decimal" value="${set.weightKg !== '' ? set.weightKg : ''}" oninput="handleWeightInputLive(${exIndex}, ${sIdx}, this.value)" class="w-14 sm:w-20 input-dark rounded-lg px-1 sm:px-2 py-1.5 text-center font-mono font-bold text-sm text-white placeholder:text-zinc-500">
+                          </div>
+                        </td>
+                      ` : ''}
 
-                      <!-- Reps Input with suggested placeholder -->
+                      <!-- Reps / Duration Input with suggested placeholder -->
                       <td class="py-2 text-center px-0.5 sm:px-1">
                         <div class="inline-flex items-center justify-center">
                           <input type="number" step="1" min="0" max="999" placeholder="${repsPlaceholder}" inputmode="numeric" value="${set.reps !== '' ? set.reps : ''}" onchange="updateSetData(${exIndex}, ${sIdx}, 'reps', this.value)" class="w-12 sm:w-16 input-dark rounded-lg px-1 sm:px-2 py-1.5 text-center font-mono font-bold text-sm text-white placeholder:text-zinc-500">
@@ -1990,6 +2001,8 @@ function renderActiveWorkoutSession() {
             </tbody>
           </table>
         </div>
+          `;
+        })()}
 
         <!-- Add Set Button -->
         <div class="mt-3 flex items-center justify-between">
@@ -2965,27 +2978,173 @@ async function deleteRoutine(id) {
 // -------------------------------------------------------------
 
 let secondaryMusclesManuallyEdited = false;
+let selectedSecondaryMusclesState = [];
+let selectedExerciseImageUrlState = null;
 
-function renderSecondaryMusclesSelector(selectedMuscles = [], primaryMuscle = '') {
-  const container = document.getElementById('exerciseSecondaryMusclesContainer');
-  if (!container) return;
+const EXERCISE_EQUIPMENT_OPTIONS = [
+  'Livre',
+  'Barra',
+  'Halteres',
+  'Máquina',
+  'Polia / Cabo',
+  'Peso Corporal',
+  'Outro'
+];
 
-  container.innerHTML = SECONDARY_MUSCLE_OPTIONS
-    .filter(m => m !== primaryMuscle)
-    .map(m => {
-      const isChecked = selectedMuscles.includes(m);
-      return `
-        <label class="cursor-pointer select-none">
-          <input type="checkbox" name="secondaryMuscle" value="${m}" ${isChecked ? 'checked' : ''} onchange="secondaryMusclesManuallyEdited = true; this.nextElementSibling.className = this.checked ? 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/50 transition-all' : 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200 transition-all'" class="sr-only">
-          <span class="${isChecked ? 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/50 transition-all' : 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200 transition-all'}">${m}</span>
-        </label>
-      `;
-    }).join('');
+const EXERCISE_PRIMARY_MUSCLE_OPTIONS = [
+  'Peito',
+  'Costas',
+  'Quadríceps',
+  'Posterior',
+  'Pernas',
+  'Ombros',
+  'Bíceps',
+  'Tríceps',
+  'Panturrilha',
+  'Abdômen',
+  'Glúteos',
+  'Cardio'
+];
+
+const EXERCISE_TYPE_OPTIONS = [
+  { value: 'weight_reps', label: 'Peso e Repetições' },
+  { value: 'bodyweight_reps', label: 'Peso Corporal e Repetições' },
+  { value: 'weighted_bodyweight', label: 'Peso Adicional + Peso Corporal' },
+  { value: 'assisted_bodyweight', label: 'Peso Corporal Assistido' },
+  { value: 'duration', label: 'Duração (Tempo)' }
+];
+
+function getExerciseTypeLabel(typeVal) {
+  const found = EXERCISE_TYPE_OPTIONS.find(t => t.value === typeVal);
+  return found ? found.label : 'Peso e Repetições';
 }
 
-function getSelectedSecondaryMusclesFromModal() {
-  return Array.from(document.querySelectorAll('#exerciseSecondaryMusclesContainer input[name="secondaryMuscle"]:checked'))
-    .map(el => el.value);
+function updateExerciseModalDisplays() {
+  const eq = document.getElementById('exerciseEquipmentInput')?.value || '';
+  const muscle = document.getElementById('exerciseMuscleInput')?.value || '';
+  const exType = document.getElementById('exerciseTypeInput')?.value || 'weight_reps';
+
+  const eqDisplay = document.getElementById('exerciseEquipmentDisplay');
+  if (eqDisplay) eqDisplay.innerText = eq || 'Selecionar';
+
+  const muscleDisplay = document.getElementById('exerciseMuscleDisplay');
+  if (muscleDisplay) muscleDisplay.innerText = muscle || 'Selecionar';
+
+  const secDisplay = document.getElementById('exerciseSecondaryDisplay');
+  if (secDisplay) {
+    const filtered = selectedSecondaryMusclesState.filter(m => m && m !== muscle);
+    secDisplay.innerText = filtered.length > 0 ? filtered.join(', ') : 'Selecionar';
+  }
+
+  const typeDisplay = document.getElementById('exerciseTypeDisplay');
+  if (typeDisplay) typeDisplay.innerText = getExerciseTypeLabel(exType);
+
+  const assetPreview = document.getElementById('exerciseAssetPreview');
+  if (assetPreview) {
+    if (selectedExerciseImageUrlState) {
+      assetPreview.innerHTML = `<img src="${selectedExerciseImageUrlState}" alt="Exercício" class="w-full h-full object-cover" />`;
+    } else {
+      assetPreview.innerHTML = '<i data-lucide="camera" class="w-7 h-7"></i>';
+    }
+  }
+}
+
+function handleExerciseAssetUpload(event) {
+  const file = event.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      const size = 160;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const minSide = Math.min(img.width, img.height);
+      const sx = (img.width - minSide) / 2;
+      const sy = (img.height - minSide) / 2;
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+      selectedExerciseImageUrlState = canvas.toDataURL('image/jpeg', 0.8);
+      updateExerciseModalDisplays();
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+let currentExercisePickerField = null;
+
+function openExercisePicker(field) {
+  currentExercisePickerField = field;
+  const titleEl = document.getElementById('exercisePickerTitle');
+  const listEl = document.getElementById('exercisePickerOptionsList');
+  if (!titleEl || !listEl) return;
+
+  const currentEq = document.getElementById('exerciseEquipmentInput')?.value || '';
+  const currentMuscle = document.getElementById('exerciseMuscleInput')?.value || '';
+  const currentType = document.getElementById('exerciseTypeInput')?.value || 'weight_reps';
+
+  let options = [];
+  if (field === 'equipment') {
+    titleEl.innerText = 'Equipamento';
+    options = EXERCISE_EQUIPMENT_OPTIONS.map(v => ({ value: v, label: v, selected: currentEq === v }));
+  } else if (field === 'muscle') {
+    titleEl.innerText = 'Grupo Muscular Primário';
+    options = EXERCISE_PRIMARY_MUSCLE_OPTIONS.map(v => ({ value: v, label: v, selected: currentMuscle === v }));
+  } else if (field === 'secondary') {
+    titleEl.innerText = 'Outros Músculos (0,5 série)';
+    options = SECONDARY_MUSCLE_OPTIONS
+      .filter(m => m !== currentMuscle)
+      .map(v => ({ value: v, label: v, selected: selectedSecondaryMusclesState.includes(v) }));
+  } else if (field === 'type') {
+    titleEl.innerText = 'Tipo de Exercício';
+    options = EXERCISE_TYPE_OPTIONS.map(t => ({ value: t.value, label: t.label, selected: currentType === t.value }));
+  }
+
+  listEl.innerHTML = options.map(opt => `
+    <button type="button" onclick="selectExercisePickerOption('${opt.value.replace(/'/g, "\\'")}')" class="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-zinc-900 rounded-xl transition-colors">
+      <span class="text-sm ${opt.selected ? 'text-blue-400 font-bold' : 'text-zinc-200 font-medium'}">${escapeHtml(opt.label)}</span>
+      ${opt.selected ? '<i data-lucide="check" class="w-4 h-4 text-blue-400"></i>' : ''}
+    </button>
+  `).join('');
+
+  openModal('exerciseFieldPickerModal');
+  initLucide();
+}
+
+function selectExercisePickerOption(val) {
+  const field = currentExercisePickerField;
+  if (!field) return;
+
+  if (field === 'equipment') {
+    document.getElementById('exerciseEquipmentInput').value = val;
+    updateExerciseModalDisplays();
+    closeModal('exerciseFieldPickerModal');
+  } else if (field === 'muscle') {
+    document.getElementById('exerciseMuscleInput').value = val;
+    selectedSecondaryMusclesState = selectedSecondaryMusclesState.filter(m => m !== val);
+    if (!secondaryMusclesManuallyEdited) {
+      const nameVal = document.getElementById('exerciseNameInput')?.value || '';
+      selectedSecondaryMusclesState = inferSecondaryMuscles(nameVal, val);
+    }
+    updateExerciseModalDisplays();
+    closeModal('exerciseFieldPickerModal');
+  } else if (field === 'secondary') {
+    secondaryMusclesManuallyEdited = true;
+    if (selectedSecondaryMusclesState.includes(val)) {
+      selectedSecondaryMusclesState = selectedSecondaryMusclesState.filter(m => m !== val);
+    } else {
+      selectedSecondaryMusclesState.push(val);
+    }
+    updateExerciseModalDisplays();
+    openExercisePicker('secondary');
+    return;
+  } else if (field === 'type') {
+    document.getElementById('exerciseTypeInput').value = val;
+    updateExerciseModalDisplays();
+    closeModal('exerciseFieldPickerModal');
+  }
 }
 
 function openCreateExerciseModal(editId = null) {
@@ -2994,39 +3153,42 @@ function openCreateExerciseModal(editId = null) {
   secondaryMusclesManuallyEdited = !!editId;
 
   const nameInput = document.getElementById('exerciseNameInput');
-  const muscleInput = document.getElementById('exerciseMuscleInput');
-  const autoUpdateSecondary = () => {
+  nameInput.oninput = () => {
     if (!secondaryMusclesManuallyEdited) {
-      const inferred = inferSecondaryMuscles(nameInput.value, muscleInput.value);
-      renderSecondaryMusclesSelector(inferred, muscleInput.value);
-    } else {
-      renderSecondaryMusclesSelector(getSelectedSecondaryMusclesFromModal(), muscleInput.value);
+      const primary = document.getElementById('exerciseMuscleInput').value || '';
+      selectedSecondaryMusclesState = inferSecondaryMuscles(nameInput.value, primary);
+      updateExerciseModalDisplays();
     }
   };
-  nameInput.oninput = autoUpdateSecondary;
-  muscleInput.onchange = autoUpdateSecondary;
   
   const title = document.getElementById('exerciseModalTitle');
   if (editId) {
-    title.innerHTML = '<i data-lucide="edit-2" class="w-5 h-5 text-zinc-300"></i> Editar Exercício';
+    title.innerText = 'Editar Exercício';
     const ex = appData.exercises.find(e => e.id === editId);
     if (ex) {
       nameInput.value = ex.name || '';
-      muscleInput.value = ex.muscle || 'Peito';
-      document.getElementById('exerciseEquipmentInput').value = ex.equipment || 'Máquina';
+      document.getElementById('exerciseMuscleInput').value = ex.muscle || '';
+      document.getElementById('exerciseEquipmentInput').value = ex.equipment || '';
+      document.getElementById('exerciseTypeInput').value = ex.exerciseType || 'weight_reps';
       document.getElementById('exerciseMachineSettingsInput').value = ex.machineSettings || '';
       document.getElementById('exerciseNotesInput').value = ex.notes || '';
       document.getElementById('exerciseTargetRepMinInput').value = ex.targetRepMin || 8;
       document.getElementById('exerciseTargetRepMaxInput').value = ex.targetRepMax || 12;
-      renderSecondaryMusclesSelector(getExerciseSecondaryMuscles(ex), ex.muscle || 'Peito');
+      selectedSecondaryMusclesState = [...getExerciseSecondaryMuscles(ex)];
+      selectedExerciseImageUrlState = ex.imageUrl || null;
     }
   } else {
-    title.innerHTML = '<i data-lucide="dumbbell" class="w-5 h-5 text-zinc-300"></i> Novo Exercício';
+    title.innerText = 'Criar Exercício';
+    document.getElementById('exerciseMuscleInput').value = '';
+    document.getElementById('exerciseEquipmentInput').value = '';
+    document.getElementById('exerciseTypeInput').value = 'weight_reps';
     document.getElementById('exerciseTargetRepMinInput').value = 8;
     document.getElementById('exerciseTargetRepMaxInput').value = 12;
-    renderSecondaryMusclesSelector([], muscleInput.value || 'Peito');
+    selectedSecondaryMusclesState = [];
+    selectedExerciseImageUrlState = null;
   }
 
+  updateExerciseModalDisplays();
   openModal('exerciseModal');
   initLucide();
 }
@@ -3036,14 +3198,20 @@ async function handleSaveExercise(e) {
   const editId = document.getElementById('exerciseEditId').value;
   const name = document.getElementById('exerciseNameInput').value.trim();
   const muscle = document.getElementById('exerciseMuscleInput').value;
-  const secondaryMuscles = getSelectedSecondaryMusclesFromModal().filter(m => m !== muscle);
-  const equipment = document.getElementById('exerciseEquipmentInput').value;
+  const equipment = document.getElementById('exerciseEquipmentInput').value || 'Outro';
+  const exerciseType = document.getElementById('exerciseTypeInput').value || 'weight_reps';
+  const secondaryMuscles = selectedSecondaryMusclesState.filter(m => m && m !== muscle);
   const machineSettings = document.getElementById('exerciseMachineSettingsInput').value.trim();
   const notes = document.getElementById('exerciseNotesInput').value.trim();
   const targetRepMin = parseInt(document.getElementById('exerciseTargetRepMinInput').value, 10) || 8;
   const targetRepMax = parseInt(document.getElementById('exerciseTargetRepMaxInput').value, 10) || 12;
 
   if (!name) return;
+  if (!muscle) {
+    showToast('Selecione o Grupo Muscular Primário!', 'error');
+    openExercisePicker('muscle');
+    return;
+  }
 
   if (editId) {
     const idx = appData.exercises.findIndex(e => e.id === editId);
@@ -3054,6 +3222,8 @@ async function handleSaveExercise(e) {
         muscle,
         secondaryMuscles,
         equipment,
+        exerciseType,
+        imageUrl: selectedExerciseImageUrlState || appData.exercises[idx].imageUrl || null,
         machineSettings,
         notes,
         targetRepMin,
@@ -3068,6 +3238,8 @@ async function handleSaveExercise(e) {
       muscle,
       secondaryMuscles,
       equipment,
+      exerciseType,
+      imageUrl: selectedExerciseImageUrlState || null,
       machineSettings,
       notes,
       targetRepMin,

@@ -1135,101 +1135,123 @@
   <!-- MODALS -->
   <!-- ============================================== -->
 
-  <!-- 1. MODAL: CRIAR / EDITAR EXERCÍCIO -->
-  <div id="exerciseModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="card-opaque rounded-2xl w-full max-w-lg p-6 shadow-2xl fade-in max-h-[90vh] overflow-y-auto border border-zinc-800">
-      <div class="flex items-center justify-between mb-4">
-        <h3 id="exerciseModalTitle" class="text-lg font-bold text-white flex items-center gap-2">
-          <i data-lucide="dumbbell" class="w-5 h-5 text-zinc-300"></i>
-          Novo Exercício
-        </h3>
-        <button onclick="closeModal('exerciseModal')" class="text-zinc-400 hover:text-white p-1">
-          <i data-lucide="x" class="w-5 h-5"></i>
+  <!-- 1. MODAL: CRIAR / EDITAR EXERCÍCIO (Hevy-style) -->
+  <div id="exerciseModal" onclick="if(event.target === this) closeModal('exerciseModal')" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-3xl sm:rounded-2xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-2xl fade-in safe-bottom">
+      <!-- Top Bar: Back, Title, Save Pill -->
+      <div class="flex items-center justify-between px-4 py-3.5 border-b border-zinc-800/80">
+        <button type="button" onclick="closeModal('exerciseModal')" class="w-9 h-9 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 flex items-center justify-center text-zinc-200 transition-colors">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+        </button>
+        <h3 id="exerciseModalTitle" class="text-base font-bold text-white">Criar Exercício</h3>
+        <button type="submit" form="exerciseForm" class="px-4 py-1.5 rounded-full text-xs font-bold bg-blue-500 hover:bg-blue-400 text-white shadow-md transition-all active:scale-95">
+          Salvar
         </button>
       </div>
 
-      <form id="exerciseForm" onsubmit="handleSaveExercise(event)" class="space-y-4">
+      <form id="exerciseForm" onsubmit="handleSaveExercise(event)" class="flex-1 overflow-y-auto px-5 py-5 space-y-5">
         <input type="hidden" id="exerciseEditId" value="">
-        
-        <div>
-          <label class="block text-xs font-semibold text-zinc-300 uppercase mb-1">Nome do Exercício *</label>
-          <input type="text" id="exerciseNameInput" required placeholder="Ex: Cadeira Extensora, Supino Inclinado Máquina..." class="w-full input-dark rounded-xl px-3.5 py-2.5 text-sm text-white">
+        <input type="hidden" id="exerciseEquipmentInput" value="">
+        <input type="hidden" id="exerciseMuscleInput" value="">
+        <input type="hidden" id="exerciseTypeInput" value="weight_reps">
+        <input type="file" id="exerciseAssetInput" accept="image/*" class="hidden" onchange="handleExerciseAssetUpload(event)">
+
+        <!-- Asset / Image Upload Circle -->
+        <div class="flex flex-col items-center justify-center pt-1 pb-2">
+          <button type="button" onclick="document.getElementById('exerciseAssetInput').click()" class="w-20 h-20 rounded-full border border-zinc-700 bg-zinc-900/70 hover:border-blue-500/60 flex items-center justify-center overflow-hidden transition-colors">
+            <div id="exerciseAssetPreview" class="flex items-center justify-center text-zinc-300">
+              <i data-lucide="camera" class="w-7 h-7"></i>
+            </div>
+          </button>
+          <button type="button" onclick="document.getElementById('exerciseAssetInput').click()" class="mt-2.5 text-xs font-semibold text-blue-400 hover:text-blue-300">
+            Adicionar Imagem
+          </button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label class="block text-xs font-semibold text-zinc-300 uppercase mb-1">Grupo Muscular *</label>
-            <select id="exerciseMuscleInput" required class="w-full input-dark rounded-xl px-3.5 py-2.5 text-sm text-white">
-              <option value="Peito">Peito</option>
-              <option value="Costas">Costas</option>
-              <option value="Quadríceps">Quadríceps</option>
-              <option value="Posterior">Posterior de Coxa</option>
-              <option value="Pernas">Pernas (Geral)</option>
-              <option value="Ombros">Ombros</option>
-              <option value="Bíceps">Bíceps</option>
-              <option value="Tríceps">Tríceps</option>
-              <option value="Panturrilha">Panturrilha</option>
-              <option value="Abdômen">Abdômen</option>
-              <option value="Glúteos">Glúteos</option>
-              <option value="Cardio">Cardio</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-zinc-300 uppercase mb-1">Tipo de Equipamento</label>
-            <select id="exerciseEquipmentInput" class="w-full input-dark rounded-xl px-3.5 py-2.5 text-sm text-white">
-              <option value="Máquina">Máquina</option>
-              <option value="Polia">Polia / Cabo</option>
-              <option value="Barra">Barra Livre</option>
-              <option value="Halteres">Halteres</option>
-              <option value="Peso Corporal">Peso Corporal</option>
-              <option value="Outro">Outro</option>
-            </select>
-          </div>
+        <!-- Exercise Name -->
+        <div class="border-b border-zinc-800 pb-2">
+          <input type="text" id="exerciseNameInput" required placeholder="Nome do Exercício" class="w-full bg-transparent text-base font-semibold text-white placeholder-zinc-500 focus:outline-none">
         </div>
 
-        <div>
-          <label class="block text-xs font-semibold text-zinc-300 uppercase mb-1.5">
-            Músculos Secundários / Auxiliares <span class="text-zinc-500 font-normal normal-case">(0,5 série por série concluída)</span>
-          </label>
-          <div id="exerciseSecondaryMusclesContainer" class="flex flex-wrap gap-1.5">
-            <!-- Populated dynamically -->
-          </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-zinc-300 uppercase mb-1">
-            Faixa de Repetições Alvo (Calibração da IA)
-          </label>
-          <div class="grid grid-cols-2 gap-3">
+        <!-- Hevy-style Selector Rows -->
+        <div class="divide-y divide-zinc-800/80">
+          <!-- Equipment -->
+          <button type="button" onclick="openExercisePicker('equipment')" class="w-full py-3.5 flex items-center justify-between text-left group">
             <div>
-              <span class="text-[10px] text-zinc-400 block mb-1">Mínimo de Reps</span>
-              <input type="number" id="exerciseTargetRepMinInput" min="1" max="50" value="8" inputmode="numeric" class="w-full input-dark rounded-xl px-3 py-2 text-sm text-white text-center font-bold">
+              <span class="block text-sm font-medium text-white">Equipamento</span>
+              <span id="exerciseEquipmentDisplay" class="block text-xs font-medium text-blue-400 mt-0.5">Selecionar</span>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 group-hover:text-zinc-300"></i>
+          </button>
+
+          <!-- Primary Muscle Group -->
+          <button type="button" onclick="openExercisePicker('muscle')" class="w-full py-3.5 flex items-center justify-between text-left group">
+            <div>
+              <span class="block text-sm font-medium text-white">Grupo Muscular Primário</span>
+              <span id="exerciseMuscleDisplay" class="block text-xs font-medium text-blue-400 mt-0.5">Selecionar</span>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 group-hover:text-zinc-300"></i>
+          </button>
+
+          <!-- Other / Secondary Muscles (optional) -->
+          <button type="button" onclick="openExercisePicker('secondary')" class="w-full py-3.5 flex items-center justify-between text-left group">
+            <div>
+              <span class="block text-sm font-medium text-white">Outros Músculos <span class="text-zinc-500 font-normal">(opcional)</span></span>
+              <span id="exerciseSecondaryDisplay" class="block text-xs font-medium text-blue-400 mt-0.5">Selecionar</span>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 group-hover:text-zinc-300"></i>
+          </button>
+
+          <!-- Exercise Type -->
+          <button type="button" onclick="openExercisePicker('type')" class="w-full py-3.5 flex items-center justify-between text-left group">
+            <div>
+              <span class="block text-sm font-medium text-white">Tipo de Exercício</span>
+              <span id="exerciseTypeDisplay" class="block text-xs font-medium text-blue-400 mt-0.5">Peso e Repetições</span>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-zinc-500 group-hover:text-zinc-300"></i>
+          </button>
+        </div>
+
+        <!-- Optional Details (Target Reps, Machine Settings, Notes) -->
+        <details class="pt-1 border-t border-zinc-800/80">
+          <summary class="text-xs font-semibold text-zinc-400 hover:text-zinc-200 cursor-pointer py-2 select-none">
+            Opções adicionais (Reps alvo, ajustes de máquina, notas)
+          </summary>
+          <div class="space-y-3 pt-2">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <span class="text-[10px] text-zinc-400 block mb-1">Mínimo de Reps</span>
+                <input type="number" id="exerciseTargetRepMinInput" min="1" max="50" value="8" inputmode="numeric" class="w-full input-dark rounded-xl px-3 py-2 text-sm text-white text-center font-bold">
+              </div>
+              <div>
+                <span class="text-[10px] text-zinc-400 block mb-1">Máximo de Reps</span>
+                <input type="number" id="exerciseTargetRepMaxInput" min="1" max="50" value="12" inputmode="numeric" class="w-full input-dark rounded-xl px-3 py-2 text-sm text-white text-center font-bold">
+              </div>
             </div>
             <div>
-              <span class="text-[10px] text-zinc-400 block mb-1">Máximo de Reps</span>
-              <input type="number" id="exerciseTargetRepMaxInput" min="1" max="50" value="12" inputmode="numeric" class="w-full input-dark rounded-xl px-3 py-2 text-sm text-white text-center font-bold">
+              <label class="block text-[10px] font-semibold text-zinc-400 uppercase mb-1">Ajustes da Máquina</label>
+              <input type="text" id="exerciseMachineSettingsInput" placeholder="Ex: Banco no pino 4, encosto no 2" class="w-full input-dark rounded-xl px-3 py-2 text-xs text-white">
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold text-zinc-400 uppercase mb-1">Observações Técnicas</label>
+              <textarea id="exerciseNotesInput" rows="2" placeholder="Ex: Foco na contração máxima..." class="w-full input-dark rounded-xl px-3 py-2 text-xs text-white"></textarea>
             </div>
           </div>
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-zinc-300 uppercase mb-1">
-            Ajustes da Máquina (Pinos, Banco, Encosto)
-          </label>
-          <input type="text" id="exerciseMachineSettingsInput" placeholder="Ex: Banco no pino 4, encosto no 2" class="w-full input-dark rounded-xl px-3.5 py-2.5 text-sm text-white">
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-zinc-300 uppercase mb-1">Observações Técnicas</label>
-          <textarea id="exerciseNotesInput" rows="2" placeholder="Ex: Foco na contração máxima..." class="w-full input-dark rounded-xl px-3.5 py-2 text-sm text-white"></textarea>
-        </div>
-
-        <div class="flex justify-end gap-3 pt-2">
-          <button type="button" onclick="closeModal('exerciseModal')" class="px-4 py-2 rounded-xl text-sm font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Cancelar</button>
-          <button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-zinc-100 hover:bg-white text-zinc-950 shadow-lg">Salvar Exercício</button>
-        </div>
+        </details>
       </form>
+    </div>
+  </div>
+
+  <!-- 1B. MODAL PICKER: EQUIPAMENTO / MÚSCULO / TIPO -->
+  <div id="exerciseFieldPickerModal" onclick="if(event.target === this) closeModal('exerciseFieldPickerModal')" class="hidden fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-3xl sm:rounded-2xl w-full max-w-md max-h-[80vh] flex flex-col overflow-hidden shadow-2xl fade-in safe-bottom">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-800">
+        <h4 id="exercisePickerTitle" class="text-sm font-bold text-white">Selecionar</h4>
+        <button type="button" onclick="closeModal('exerciseFieldPickerModal')" class="text-xs font-bold text-blue-400 hover:text-blue-300">Concluir</button>
+      </div>
+      <div id="exercisePickerOptionsList" class="divide-y divide-zinc-800/70 overflow-y-auto px-2 py-1">
+        <!-- Populated dynamically -->
+      </div>
     </div>
   </div>
 
