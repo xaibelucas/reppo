@@ -1688,6 +1688,80 @@ function saveActiveWorkoutState() {
   }
 }
 
+function getActiveWorkoutElapsedSeconds() {
+  if (!activeWorkout) return 0;
+  if (activeWorkout.isPaused) {
+    return Math.max(0, activeWorkout.pausedElapsedSeconds || 0);
+  }
+  return Math.max(0, Math.floor((Date.now() - activeWorkout.startTime) / 1000));
+}
+
+function toggleActiveWorkoutPause() {
+  if (!activeWorkout) return;
+
+  if (activeWorkout.isPaused) {
+    const frozenSec = activeWorkout.pausedElapsedSeconds || 0;
+    activeWorkout.startTime = Date.now() - (frozenSec * 1000);
+    activeWorkout.isPaused = false;
+    showToast('Tempo de treino retomado!');
+  } else {
+    activeWorkout.pausedElapsedSeconds = getActiveWorkoutElapsedSeconds();
+    activeWorkout.isPaused = true;
+    showToast('Tempo de treino pausado.');
+  }
+
+  saveActiveWorkoutState();
+  updateSessionTimerDisplay();
+}
+
+function updateEditTimerModalPauseBtn() {
+  const btn = document.getElementById('modalTimerPauseBtn');
+  if (!btn || !activeWorkout) return;
+  if (activeWorkout.isPaused) {
+    btn.innerHTML = '<i data-lucide="play" class="w-3.5 h-3.5 text-emerald-400"></i> Retomar';
+  } else {
+    btn.innerHTML = '<i data-lucide="pause" class="w-3.5 h-3.5"></i> Pausar';
+  }
+  initLucide();
+}
+
+function openEditWorkoutTimerModal() {
+  if (!activeWorkout) return;
+  const totalSec = getActiveWorkoutElapsedSeconds();
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+
+  document.getElementById('editTimerHours').value = h;
+  document.getElementById('editTimerMinutes').value = m;
+  document.getElementById('editTimerSeconds').value = s;
+
+  updateEditTimerModalPauseBtn();
+  openModal('editWorkoutTimerModal');
+  initLucide();
+}
+
+function handleSaveWorkoutTimer(e) {
+  e.preventDefault();
+  if (!activeWorkout) return;
+
+  const h = Math.max(0, parseInt(document.getElementById('editTimerHours').value, 10) || 0);
+  const m = Math.max(0, Math.min(59, parseInt(document.getElementById('editTimerMinutes').value, 10) || 0));
+  const s = Math.max(0, Math.min(59, parseInt(document.getElementById('editTimerSeconds').value, 10) || 0));
+  const newTotalSec = (h * 3600) + (m * 60) + s;
+
+  if (activeWorkout.isPaused) {
+    activeWorkout.pausedElapsedSeconds = newTotalSec;
+  } else {
+    activeWorkout.startTime = Date.now() - (newTotalSec * 1000);
+  }
+
+  saveActiveWorkoutState();
+  updateSessionTimerDisplay();
+  closeModal('editWorkoutTimerModal');
+  showToast('Tempo de treino atualizado!');
+}
+
 function startActiveWorkoutTimer() {
   if (activeWorkoutTimerInterval) clearInterval(activeWorkoutTimerInterval);
   updateSessionTimerDisplay();
@@ -1696,14 +1770,39 @@ function startActiveWorkoutTimer() {
 
 function updateSessionTimerDisplay() {
   if (!activeWorkout) return;
-  const elapsedSec = Math.floor((Date.now() - activeWorkout.startTime) / 1000);
+  const elapsedSec = getActiveWorkoutElapsedSeconds();
   const formatted = formatSeconds(elapsedSec);
+  const isPaused = !!activeWorkout.isPaused;
 
   const timerEl = document.getElementById('sessionTimerText');
-  if (timerEl) timerEl.innerText = formatted;
+  if (timerEl) {
+    timerEl.innerText = formatted;
+    timerEl.className = isPaused ? 'text-amber-400' : '';
+  }
 
   const statsTimerEl = document.getElementById('statsDurationText');
-  if (statsTimerEl) statsTimerEl.innerText = formatted;
+  if (statsTimerEl) {
+    statsTimerEl.innerText = formatted;
+    statsTimerEl.className = isPaused
+      ? 'text-xs sm:text-sm font-mono font-bold text-amber-400 group-hover:underline'
+      : 'text-xs sm:text-sm font-mono font-bold text-blue-400 group-hover:underline';
+  }
+
+  const pausedBadge = document.getElementById('statsDurationPausedBadge');
+  if (pausedBadge) {
+    pausedBadge.classList.toggle('hidden', !isPaused);
+  }
+
+  const pauseBtn = document.getElementById('workoutTimerPauseBtn');
+  if (pauseBtn) {
+    pauseBtn.title = isPaused ? 'Retomar tempo' : 'Pausar tempo';
+    const expectedIcon = isPaused ? 'play' : 'pause';
+    if (pauseBtn.dataset.state !== expectedIcon) {
+      pauseBtn.dataset.state = expectedIcon;
+      pauseBtn.innerHTML = `<i data-lucide="${expectedIcon}" class="w-4 h-4 ${isPaused ? 'text-amber-400' : ''}"></i>`;
+      initLucide();
+    }
+  }
 
   const headerTimer = document.getElementById('headerTimerText');
   if (headerTimer) headerTimer.innerText = formatted;
@@ -2397,7 +2496,7 @@ function cancelActiveWorkout() {
 function confirmFinishWorkout() {
   if (!activeWorkout) return;
 
-  const elapsedSec = Math.floor((Date.now() - activeWorkout.startTime) / 1000);
+  const elapsedSec = getActiveWorkoutElapsedSeconds();
   const totalSets = activeWorkout.exercises.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0);
   const totalVolume = activeWorkout.exercises.reduce((acc, ex) => {
     return acc + (ex.sets || []).reduce((sAcc, s) => sAcc + ((s.weightKg || 0) * (s.reps || 0)), 0);
@@ -2414,7 +2513,7 @@ function confirmFinishWorkout() {
 async function saveAndFinishWorkout() {
   if (!activeWorkout) return;
 
-  const elapsedSec = Math.floor((Date.now() - activeWorkout.startTime) / 1000);
+  const elapsedSec = getActiveWorkoutElapsedSeconds();
   const isCurrentlyOffline = !navigator.onLine;
 
   const finishedSession = {
@@ -3748,21 +3847,29 @@ async function renderFeedTab(force = false) {
       });
 
       const isExpanded = expandedFeedExercises.has(item.id);
+      const allExercises = item.exercises || [];
+      const visibleExercises = isExpanded ? allExercises : allExercises.slice(0, 3);
+      const hiddenCount = Math.max(0, allExercises.length - 3);
 
-      // Exercise summary list
-      const exercisesListHtml = (item.exercises || []).map(ex => {
+      const totalMin = Math.round((item.durationSeconds || 0) / 60);
+      const durationLabel = totalMin >= 60
+        ? `${Math.floor(totalMin / 60)}h ${totalMin % 60}min`
+        : `${totalMin}min`;
+
+      // Hevy-style exercise summary rows
+      const exercisesListHtml = visibleExercises.map(ex => {
+        const exName = ex.exerciseName || ex.name || 'Exercício';
+        const exInitials = getInitials(exName);
         const setsCount = (ex.sets || []).length;
-        const maxWeight = Math.max(0, ...(ex.sets || []).map(s => parseFloat(s.weightKg) || 0));
-        const maxPse = Math.max(0, ...(ex.sets || []).map(s => parseFloat(s.pse) || 0));
 
         let detailedSetsHtml = '';
-        if (isExpanded) {
+        if (isExpanded && setsCount > 0) {
           detailedSetsHtml = `
-            <div class="mt-2 space-y-1 pl-3 border-l border-zinc-800 text-[11px] font-mono text-zinc-400">
+            <div class="mt-2 ml-12 space-y-1 pl-3 border-l border-zinc-800 text-[11px] font-mono text-zinc-400">
               ${(ex.sets || []).map((s, idx) => `
-                <div class="flex items-center justify-between">
-                  <span>Série ${idx + 1}: ${s.reps || 0} reps @ ${s.weightKg || 0} kg</span>
-                  <span class="text-zinc-500">PSE ${s.pse || '--'}</span>
+                <div class="flex items-center justify-between gap-3">
+                  <span>Série ${idx + 1}: <strong class="text-zinc-200">${s.weightKg || 0} kg</strong> × ${s.reps || 0} reps</span>
+                  <span class="text-zinc-500">@ PSE ${s.pse || '--'}</span>
                 </div>
               `).join('')}
             </div>
@@ -3770,13 +3877,16 @@ async function renderFeedTab(force = false) {
         }
 
         return `
-          <div class="p-2.5 rounded-xl bg-zinc-900/60 border border-zinc-850">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-zinc-200">${escapeHtml(ex.name)}</span>
-              <div class="flex items-center gap-2 text-[11px] font-mono text-zinc-400">
-                <span>${setsCount} séries</span>
-                ${maxWeight > 0 ? `<span class="text-white font-bold">• até ${maxWeight} kg</span>` : ''}
-                ${maxPse > 0 ? `<span class="text-zinc-500">(PSE ${maxPse})</span>` : ''}
+          <div class="py-1.5">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-[11px] font-bold text-zinc-400 shrink-0">
+                ${escapeHtml(exInitials)}
+              </div>
+              <div class="min-w-0 flex-1">
+                <p class="text-sm text-zinc-100 font-medium truncate">
+                  <span class="text-zinc-400 font-semibold">${setsCount} ${setsCount === 1 ? 'série' : 'séries'}</span>
+                  <span class="ml-1">${escapeHtml(exName)}</span>
+                </p>
               </div>
             </div>
             ${detailedSetsHtml}
@@ -3786,71 +3896,71 @@ async function renderFeedTab(force = false) {
 
       return `
         <article class="card-opaque rounded-3xl p-5 border border-zinc-800 shadow-xl space-y-4 fade-in">
-          <!-- Card Header: Author & Date -->
+          <!-- Card Header: Avatar, Name & Relative Time -->
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-3 min-w-0">
               ${avatarHtml}
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-xs font-bold text-white truncate">${escapeHtml(item.authorName)}</span>
-                  ${handle ? `<span class="text-[10px] text-zinc-500 font-mono">${handle}</span>` : ''}
+                  <span class="text-sm font-bold text-white truncate">${escapeHtml(item.authorName)}</span>
+                  ${handle ? `<span class="text-[11px] text-zinc-500 font-mono">${handle}</span>` : ''}
                 </div>
-                <div class="flex items-center gap-1 text-[11px] text-zinc-400 mt-0.5">
-                  <i data-lucide="dumbbell" class="w-3 h-3 text-zinc-500"></i>
-                  <span class="font-medium text-zinc-300 truncate">${escapeHtml(item.routineName)}</span>
-                </div>
+                <span class="block text-xs text-zinc-400">${formatRelativeTime(item.date)}</span>
               </div>
             </div>
-            <span class="text-[11px] text-zinc-500 font-mono shrink-0">${formatRelativeTime(item.date)}</span>
+            <span class="text-[10px] text-zinc-500 font-mono shrink-0">${formatDate(item.date).split(' ')[0]}</span>
           </div>
 
-          <!-- Workout Metrics Badges -->
-          <div class="flex flex-wrap gap-2 text-xs">
-            <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
-              <i data-lucide="clock" class="w-3.5 h-3.5 text-zinc-400"></i>
-              <span>${Math.round((item.durationSeconds || 0) / 60)} min</span>
+          <!-- Workout Title -->
+          <div>
+            <h3 class="text-base sm:text-lg font-extrabold text-white tracking-tight">${escapeHtml(item.routineName)}</h3>
+          </div>
+
+          <!-- 3-Column Metrics Row (Hevy style) -->
+          <div class="grid grid-cols-3 gap-4 pb-3 border-b border-zinc-800/80">
+            <div>
+              <span class="block text-[11px] text-zinc-500 font-medium">Tempo</span>
+              <span class="text-sm font-bold text-zinc-100 font-mono">${durationLabel}</span>
             </div>
-            <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
-              <i data-lucide="layers" class="w-3.5 h-3.5 text-zinc-400"></i>
-              <span>${totalSets} séries</span>
+            <div>
+              <span class="block text-[11px] text-zinc-500 font-medium">Volume</span>
+              <span class="text-sm font-bold text-zinc-100 font-mono">${totalVolume.toLocaleString('pt-BR')} kg</span>
             </div>
-            ${totalVolume > 0 ? `
-              <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
-                <i data-lucide="zap" class="w-3.5 h-3.5 text-zinc-400"></i>
-                <span class="font-mono">${totalVolume.toLocaleString('pt-BR')} kg volume</span>
+            <div>
+              <span class="block text-[11px] text-zinc-500 font-medium">Séries</span>
+              <span class="text-sm font-bold text-zinc-100 font-mono">${totalSets}</span>
+            </div>
+          </div>
+
+          <!-- Exercises List -->
+          <div class="space-y-1">
+            ${exercisesListHtml}
+            ${(hiddenCount > 0 || allExercises.length > 0) ? `
+              <div class="pt-1 text-center">
+                <button onclick="toggleFeedItemExercises('${item.id}')" class="text-xs text-zinc-400 hover:text-white font-medium py-1 px-2 rounded-lg transition-colors">
+                  ${isExpanded
+                    ? 'Recolher detalhes'
+                    : (hiddenCount > 0 ? `Ver mais ${hiddenCount} ${hiddenCount === 1 ? 'exercício' : 'exercícios'}` : 'Ver séries detalhadas')}
+                </button>
               </div>
             ` : ''}
           </div>
 
-          <!-- Exercises List -->
-          <div class="space-y-2">
-            <div class="flex items-center justify-between text-[11px] uppercase font-bold text-zinc-500 px-1">
-              <span>Exercícios do Treino (${(item.exercises || []).length})</span>
-              <button onclick="toggleFeedItemExercises('${item.id}')" class="text-zinc-400 hover:text-white flex items-center gap-1 lowercase font-normal">
-                ${isExpanded ? 'recolher detalhes' : 'ver séries detalhadas'}
-                <i data-lucide="${isExpanded ? 'chevron-up' : 'chevron-down'}" class="w-3 h-3"></i>
-              </button>
-            </div>
-            ${exercisesListHtml}
-          </div>
-
-          <!-- Card Footer: Like Button & Interactive -->
+          <!-- Card Footer: Like Action -->
           <div class="pt-3 border-t border-zinc-800/80 flex items-center justify-between">
             <button
               id="like-btn-${item.id}"
               onclick="toggleLikeFeedWorkout('${item.id}', this)"
-              class="flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs transition-all ${
+              class="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs transition-all ${
                 item.isLiked
-                  ? 'bg-zinc-100 text-zinc-950 font-bold border-white shadow-sm'
-                  : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-750 font-semibold'
+                  ? 'text-blue-400 font-bold bg-blue-500/10 border border-blue-500/30'
+                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900 border border-transparent font-semibold'
               }"
             >
-              <i data-lucide="thumbs-up" class="w-3.5 h-3.5 ${item.isLiked ? 'fill-current' : ''}"></i>
-              <span class="like-label">${item.isLiked ? 'Curtiu' : 'Curtir'}</span>
+              <i data-lucide="thumbs-up" class="w-4 h-4 ${item.isLiked ? 'fill-current' : ''}"></i>
               <span class="like-count font-mono font-bold">${item.likesCount || 0}</span>
+              <span class="like-label">${item.isLiked ? 'Curtido por você' : 'Curtir'}</span>
             </button>
-
-            <span class="text-[10px] text-zinc-500 font-mono">${formatDate(item.date).split(' ')[0]}</span>
           </div>
         </article>
       `;
@@ -3892,11 +4002,11 @@ async function toggleLikeFeedWorkout(workoutId, btnEl) {
   const iconEl = btnEl.querySelector('[data-lucide="thumbs-up"], svg');
 
   if (newLiked) {
-    btnEl.className = 'flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs transition-all bg-zinc-100 text-zinc-950 font-bold border-white shadow-sm';
-    if (labelEl) labelEl.innerText = 'Curtiu';
+    btnEl.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs transition-all text-blue-400 font-bold bg-blue-500/10 border border-blue-500/30';
+    if (labelEl) labelEl.innerText = 'Curtido por você';
     if (iconEl) iconEl.classList.add('fill-current');
   } else {
-    btnEl.className = 'flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs transition-all bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-750 font-semibold';
+    btnEl.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs transition-all text-zinc-400 hover:text-white hover:bg-zinc-900 border border-transparent font-semibold';
     if (labelEl) labelEl.innerText = 'Curtir';
     if (iconEl) iconEl.classList.remove('fill-current');
   }
@@ -3908,11 +4018,11 @@ async function toggleLikeFeedWorkout(workoutId, btnEl) {
       feedItem.likesCount = prevCount;
     }
     if (wasLiked) {
-      btnEl.className = 'flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs transition-all bg-zinc-100 text-zinc-950 font-bold border-white shadow-sm';
-      if (labelEl) labelEl.innerText = 'Curtiu';
+      btnEl.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs transition-all text-blue-400 font-bold bg-blue-500/10 border border-blue-500/30';
+      if (labelEl) labelEl.innerText = 'Curtido por você';
       if (iconEl) iconEl.classList.add('fill-current');
     } else {
-      btnEl.className = 'flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs transition-all bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border-zinc-750 font-semibold';
+      btnEl.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs transition-all text-zinc-400 hover:text-white hover:bg-zinc-900 border border-transparent font-semibold';
       if (labelEl) labelEl.innerText = 'Curtir';
       if (iconEl) iconEl.classList.remove('fill-current');
     }

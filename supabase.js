@@ -248,9 +248,10 @@ async function getFeedForUser(userId) {
   const rows = await apiFetch('history?select=*&order=created_at.desc&limit=100');
   const followedHistory = (rows || []).filter(h => following.includes(h.user_id));
 
-  // Map author info & likes
+  // Map author info & likes, deduplicating identical workouts
   const profilesCache = {};
   const feedItems = [];
+  const seenKeys = new Set();
 
   for (const h of followedHistory) {
     if (!profilesCache[h.user_id]) {
@@ -261,7 +262,16 @@ async function getFeedForUser(userId) {
 
     const rawExercises = h.exercises || [];
     const metaObj = rawExercises.find(e => e && e._meta) || {};
-    const cleanExercises = rawExercises.filter(e => !e._meta);
+    const cleanExercises = rawExercises.filter(e => e && !e._meta);
+
+    // Skip empty accidental workouts with no exercises
+    if (cleanExercises.length === 0) continue;
+
+    const dedupeKey = `${h.user_id}|${h.routine_name || 'Treino'}|${h.date}`;
+    if (seenKeys.has(dedupeKey) || seenKeys.has(h.id)) continue;
+    seenKeys.add(dedupeKey);
+    seenKeys.add(h.id);
+
     const likes = metaObj.likes || [];
 
     feedItems.push({
