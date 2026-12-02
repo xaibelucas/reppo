@@ -1454,6 +1454,45 @@ function getSmartProgressionAdvice(exerciseId) {
   }
 }
 
+function getSmartSetSuggestion(exerciseId, prevSet) {
+  const ex = appData.exercises.find(e => e.id === exerciseId);
+  const minReps = ex?.targetRepMin || 8;
+  const maxReps = ex?.targetRepMax || 12;
+
+  if (!prevSet) {
+    return {
+      suggestedWeight: '',
+      suggestedReps: '',
+      action: 'base'
+    };
+  }
+
+  const lastW = parseFloat(prevSet.weightKg) || 0;
+  const lastR = parseInt(prevSet.reps, 10) || 0;
+  const lastP = parseFloat(prevSet.pse) || 8;
+
+  if (lastR >= maxReps && lastP <= 8.5) {
+    const inc = lastW >= 50 ? 5 : 2.5;
+    return {
+      suggestedWeight: lastW > 0 ? lastW + inc : '',
+      suggestedReps: minReps,
+      action: 'up'
+    };
+  } else if (lastP >= 9.5) {
+    return {
+      suggestedWeight: lastW > 0 ? lastW : '',
+      suggestedReps: lastR > 0 ? lastR : minReps,
+      action: 'hold'
+    };
+  } else {
+    return {
+      suggestedWeight: lastW > 0 ? lastW : '',
+      suggestedReps: Math.min(maxReps, lastR + 1),
+      action: 'reps'
+    };
+  }
+}
+
 function predictRepsForWeight(exerciseId, newWeightKg) {
   const w = parseFloat(newWeightKg);
   if (!w || w <= 0) return null;
@@ -1583,14 +1622,16 @@ function startWorkoutWithRoutine(routineId) {
     if (!exObj) return null;
 
     const lastPerf = getLastPerformance(exId);
+    const lastSessionSets = getLastSessionSets(exId);
     const initialSets = [];
     const numSets = routine.defaultSets || 3;
     for (let i = 1; i <= numSets; i++) {
+      const prevSet = lastSessionSets[i - 1] || null;
       initialSets.push({
         setNumber: i,
-        weightKg: lastPerf ? lastPerf.weightKg : '',
-        reps: lastPerf ? lastPerf.reps : '',
-        pse: lastPerf ? lastPerf.pse : '8',
+        weightKg: '',
+        reps: '',
+        pse: prevSet ? prevSet.pse : (lastPerf ? lastPerf.pse : '8'),
         completed: false
       });
     }
@@ -1661,6 +1702,9 @@ function updateSessionTimerDisplay() {
   const timerEl = document.getElementById('sessionTimerText');
   if (timerEl) timerEl.innerText = formatted;
 
+  const statsTimerEl = document.getElementById('statsDurationText');
+  if (statsTimerEl) statsTimerEl.innerText = formatted;
+
   const headerTimer = document.getElementById('headerTimerText');
   if (headerTimer) headerTimer.innerText = formatted;
 
@@ -1694,6 +1738,7 @@ function renderActiveWorkoutSession() {
         </button>
       </div>
     `;
+    updateActiveWorkoutStatsBar();
     initLucide();
     return;
   }
@@ -1701,7 +1746,6 @@ function renderActiveWorkoutSession() {
   container.innerHTML = activeWorkout.exercises.map((item, exIndex) => {
     const exObj = appData.exercises.find(e => e.id === item.exerciseId) || item;
     const lastPerf = item.lastPerformance || getLastPerformance(item.exerciseId);
-    const iaAdvice = getSmartProgressionAdvice(item.exerciseId);
     const repMin = exObj.targetRepMin || 8;
     const repMax = exObj.targetRepMax || 12;
 
@@ -1742,95 +1786,108 @@ function renderActiveWorkoutSession() {
           </div>
         </div>
 
-        <!-- SMART IA COACH BANNER -->
-        <div id="iaCoachBanner_${exIndex}" class="mt-3 bg-zinc-900/90 border border-zinc-700/60 rounded-xl p-3 flex items-start gap-2.5 text-xs">
-          <div class="w-6 h-6 rounded-lg bg-zinc-800 text-white flex items-center justify-center shrink-0 border border-zinc-700">
-            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-          </div>
-          <div class="flex-1">
-            <div class="flex items-center justify-between">
-              <span class="font-bold text-white text-[11px] uppercase tracking-wider flex items-center gap-1">
-                IA Coach • <span class="text-zinc-300">${iaAdvice.title}</span>
-              </span>
-              <span class="text-[10px] font-mono text-zinc-400 bg-black/60 px-2 py-0.5 rounded border border-zinc-800">${iaAdvice.targetRepsText}</span>
-            </div>
-            <p class="text-zinc-300 text-xs mt-1 leading-snug">${iaAdvice.text}</p>
-          </div>
-        </div>
-
-        <!-- Sets Table / Rows (Mobile-First Compact & Touch-Optimized) -->
+        <!-- Sets Table / Rows (Hevy-inspired: Set, Previous, KG, Reps, PSE, Check) -->
         <div class="mt-4 overflow-x-auto">
-          <table class="w-full text-left min-w-[300px] sm:min-w-[340px]">
+          <table class="w-full text-left min-w-[310px]">
             <thead>
               <tr class="text-[10px] uppercase tracking-wider text-zinc-400 border-b border-zinc-800 pb-2">
-                <th class="pb-2 w-8 sm:w-10 text-center">Série</th>
-                <th class="pb-2 w-20 sm:w-24 text-center">Carga (kg)</th>
-                <th class="pb-2 w-14 sm:w-20 text-center">Reps</th>
-                <th class="pb-2 w-20 sm:w-24 text-center">
+                <th class="pb-2 w-9 sm:w-11 text-center">Série</th>
+                <th class="pb-2 w-24 sm:w-28 text-center">Anterior</th>
+                <th class="pb-2 w-16 sm:w-20 text-center">
+                  <span class="inline-flex items-center justify-center gap-1">
+                    <i data-lucide="dumbbell" class="w-3 h-3 text-zinc-400"></i> KG
+                  </span>
+                </th>
+                <th class="pb-2 w-14 sm:w-18 text-center">Reps</th>
+                <th class="pb-2 w-[66px] sm:w-24 text-center">
                   <div class="flex items-center justify-center gap-1 cursor-pointer" onclick="openPseModal()" title="O que é PSE?">
                     <span>PSE</span>
                     <i data-lucide="help-circle" class="w-3 h-3 text-zinc-400"></i>
                   </div>
                 </th>
-                <th class="pb-2 w-12 sm:w-14 text-center">Check</th>
-                <th class="pb-2 w-8 text-center"></th>
+                <th class="pb-2 w-10 sm:w-12 text-center">
+                  <i data-lucide="check" class="w-3.5 h-3.5 mx-auto text-zinc-400"></i>
+                </th>
+                <th class="pb-2 w-7 text-center"></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-zinc-800/60 font-medium">
-              ${item.sets.map((set, sIdx) => {
-                const isCompleted = set.completed;
-                return `
-                  <tr class="transition-colors ${isCompleted ? 'set-completed' : ''}">
-                    <!-- Set Number -->
-                    <td class="py-2 text-center font-mono text-xs font-bold text-zinc-400">
-                      ${set.setNumber}
-                    </td>
+              ${(() => {
+                const lastSessionSets = getLastSessionSets(item.exerciseId);
+                return item.sets.map((set, sIdx) => {
+                  const isCompleted = set.completed;
+                  const prevSet = lastSessionSets[sIdx] || null;
+                  const suggestion = getSmartSetSuggestion(item.exerciseId, prevSet);
+                  const weightPlaceholder = suggestion.suggestedWeight !== '' ? suggestion.suggestedWeight : '0';
+                  const repsPlaceholder = suggestion.suggestedReps !== '' ? suggestion.suggestedReps : '0';
 
-                    <!-- Weight Input (kg) with mobile numeric keypad -->
-                    <td class="py-2 text-center px-0.5 sm:px-1">
-                      <div class="inline-flex items-center justify-center">
-                        <input type="number" step="0.5" min="0" max="999" placeholder="0" inputmode="decimal" value="${set.weightKg !== '' ? set.weightKg : ''}" oninput="handleWeightInputLive(${exIndex}, ${sIdx}, this.value)" class="w-16 sm:w-20 input-dark rounded-lg px-1 sm:px-2 py-1.5 text-center font-mono font-bold text-sm text-white">
-                      </div>
-                    </td>
+                  return `
+                    <tr class="transition-colors ${isCompleted ? 'set-completed' : ''}">
+                      <!-- Set Number Badge -->
+                      <td class="py-2 text-center">
+                        <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-zinc-900 border border-zinc-800 font-mono text-xs font-bold text-zinc-300">
+                          ${set.setNumber}
+                        </span>
+                      </td>
 
-                    <!-- Reps Input with mobile numeric keypad -->
-                    <td class="py-2 text-center px-0.5 sm:px-1">
-                      <div class="inline-flex items-center justify-center">
-                        <input type="number" step="1" min="0" max="999" placeholder="0" inputmode="numeric" value="${set.reps !== '' ? set.reps : ''}" onchange="updateSetData(${exIndex}, ${sIdx}, 'reps', this.value)" class="w-12 sm:w-16 input-dark rounded-lg px-1 sm:px-2 py-1.5 text-center font-mono font-bold text-sm text-white">
-                      </div>
-                    </td>
+                      <!-- Previous Set Performance -->
+                      <td class="py-2 text-center px-1">
+                        ${prevSet ? `
+                          <div class="leading-tight">
+                            <div class="text-xs font-semibold text-zinc-300 whitespace-nowrap">${prevSet.weightKg}kg × ${prevSet.reps}</div>
+                            <div class="text-[10px] font-mono text-zinc-500 whitespace-nowrap">@ ${prevSet.pse || '8'} pse</div>
+                          </div>
+                        ` : `
+                          <span class="text-xs font-mono text-zinc-600">—</span>
+                        `}
+                      </td>
 
-                    <!-- PSE Selector -->
-                    <td class="py-2 text-center px-0.5 sm:px-1">
-                      <select onchange="updateSetData(${exIndex}, ${sIdx}, 'pse', this.value)" class="w-[74px] sm:w-24 input-dark rounded-lg px-0.5 sm:px-1 py-1.5 text-xs font-bold text-center ${getPseColorClass(set.pse)}">
-                        <option value="10" ${set.pse == '10' ? 'selected' : ''}>10 (Falha)</option>
-                        <option value="9.5" ${set.pse == '9.5' ? 'selected' : ''}>9.5 (Sem rep)</option>
-                        <option value="9" ${set.pse == '9' ? 'selected' : ''}>9 (1 reserva)</option>
-                        <option value="8.5" ${set.pse == '8.5' ? 'selected' : ''}>8.5 (1-2 res)</option>
-                        <option value="8" ${set.pse == '8' ? 'selected' : ''}>8 (2 reserva)</option>
-                        <option value="7.5" ${set.pse == '7.5' ? 'selected' : ''}>7.5 (2-3 res)</option>
-                        <option value="7" ${set.pse == '7' ? 'selected' : ''}>7 (3 reserva)</option>
-                        <option value="6" ${set.pse == '6' ? 'selected' : ''}>6 (Leve)</option>
-                        <option value="5" ${set.pse == '5' ? 'selected' : ''}>&le; 5 (Aquec)</option>
-                      </select>
-                    </td>
+                      <!-- Weight Input (kg) with suggested placeholder -->
+                      <td class="py-2 text-center px-0.5 sm:px-1">
+                        <div class="inline-flex items-center justify-center">
+                          <input type="number" step="0.5" min="0" max="999" placeholder="${weightPlaceholder}" inputmode="decimal" value="${set.weightKg !== '' ? set.weightKg : ''}" oninput="handleWeightInputLive(${exIndex}, ${sIdx}, this.value)" class="w-14 sm:w-20 input-dark rounded-lg px-1 sm:px-2 py-1.5 text-center font-mono font-bold text-sm text-white placeholder:text-zinc-500">
+                        </div>
+                      </td>
 
-                    <!-- Completed Checkmark Button -->
-                    <td class="py-2 text-center px-0.5 sm:px-1">
-                      <button onclick="toggleSetCompleted(${exIndex}, ${sIdx})" class="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center mx-auto transition-all ${isCompleted ? 'bg-zinc-100 text-zinc-950 shadow-md font-black' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-400'} active:scale-90">
-                        <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
-                      </button>
-                    </td>
+                      <!-- Reps Input with suggested placeholder -->
+                      <td class="py-2 text-center px-0.5 sm:px-1">
+                        <div class="inline-flex items-center justify-center">
+                          <input type="number" step="1" min="0" max="999" placeholder="${repsPlaceholder}" inputmode="numeric" value="${set.reps !== '' ? set.reps : ''}" onchange="updateSetData(${exIndex}, ${sIdx}, 'reps', this.value)" class="w-12 sm:w-16 input-dark rounded-lg px-1 sm:px-2 py-1.5 text-center font-mono font-bold text-sm text-white placeholder:text-zinc-500">
+                        </div>
+                      </td>
 
-                    <!-- Delete Set -->
-                    <td class="py-2 text-center px-0.5 sm:px-1">
-                      <button onclick="removeSetFromExercise(${exIndex}, ${sIdx})" title="Excluir série" class="text-zinc-600 hover:text-red-400 p-1.5">
-                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                      </button>
-                    </td>
-                  </tr>
-                `;
-              }).join('')}
+                      <!-- PSE Selector -->
+                      <td class="py-2 text-center px-0.5 sm:px-1">
+                        <select onchange="updateSetData(${exIndex}, ${sIdx}, 'pse', this.value)" class="w-[64px] sm:w-24 input-dark rounded-lg px-0.5 sm:px-1 py-1.5 text-xs font-bold text-center ${getPseColorClass(set.pse)}">
+                          <option value="10" ${set.pse == '10' ? 'selected' : ''}>10 (Falha)</option>
+                          <option value="9.5" ${set.pse == '9.5' ? 'selected' : ''}>9.5 (Sem rep)</option>
+                          <option value="9" ${set.pse == '9' ? 'selected' : ''}>9 (1 reserva)</option>
+                          <option value="8.5" ${set.pse == '8.5' ? 'selected' : ''}>8.5 (1-2 res)</option>
+                          <option value="8" ${set.pse == '8' ? 'selected' : ''}>8 (2 reserva)</option>
+                          <option value="7.5" ${set.pse == '7.5' ? 'selected' : ''}>7.5 (2-3 res)</option>
+                          <option value="7" ${set.pse == '7' ? 'selected' : ''}>7 (3 reserva)</option>
+                          <option value="6" ${set.pse == '6' ? 'selected' : ''}>6 (Leve)</option>
+                          <option value="5" ${set.pse == '5' ? 'selected' : ''}>&le; 5 (Aquec)</option>
+                        </select>
+                      </td>
+
+                      <!-- Completed Checkmark Button -->
+                      <td class="py-2 text-center px-0.5 sm:px-1">
+                        <button onclick="toggleSetCompleted(${exIndex}, ${sIdx})" class="w-8 h-8 rounded-lg flex items-center justify-center mx-auto transition-all ${isCompleted ? 'bg-zinc-100 text-zinc-950 shadow-md font-black' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-400'} active:scale-90">
+                          <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
+                        </button>
+                      </td>
+
+                      <!-- Delete Set -->
+                      <td class="py-2 text-center px-0.5">
+                        <button onclick="removeSetFromExercise(${exIndex}, ${sIdx})" title="Excluir série" class="text-zinc-600 hover:text-red-400 p-1">
+                          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  `;
+                }).join('');
+              })()}
             </tbody>
           </table>
         </div>
@@ -1848,34 +1905,301 @@ function renderActiveWorkoutSession() {
     `;
   }).join('');
 
+  updateActiveWorkoutStatsBar();
+  initLucide();
+}
+
+// -------------------------------------------------------------
+// MUSCLE DISTRIBUTION MAP & LIVE WORKOUT STATS
+// -------------------------------------------------------------
+
+const SECONDARY_MUSCLE_OPTIONS = [
+  'Peito', 'Costas', 'Ombros', 'Bíceps', 'Tríceps',
+  'Quadríceps', 'Posterior', 'Glúteos', 'Panturrilha', 'Abdômen'
+];
+
+function inferSecondaryMuscles(name = '', primaryMuscle = '') {
+  const n = String(name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  let inferred = [];
+
+  if (/supino|flexao|paralela|mergulho|chest press/.test(n)) {
+    inferred = ['Tríceps', 'Ombros'];
+  } else if (/puxada|pulldown|pull down|barra fixa|pull up|chin up|remada|serrote|cavalinho|pullover/.test(n)) {
+    inferred = /chin up|supinada/.test(n) ? ['Bíceps', 'Costas'] : ['Bíceps', 'Ombros'];
+  } else if (/desenvolvimento|militar|arnold|shoulder press|overhead/.test(n)) {
+    inferred = ['Tríceps'];
+  } else if (/face pull/.test(n)) {
+    inferred = ['Costas'];
+  } else if (/agachamento|leg press|hack|afundo|bulgaro|passada|avanco/.test(n)) {
+    inferred = ['Glúteos', 'Posterior', 'Quadríceps'];
+  } else if (/stiff|terra|romeno|rdl|bom dia/.test(n)) {
+    inferred = ['Glúteos', 'Costas', 'Posterior'];
+  } else if (/elevacao pelvica|hip thrust/.test(n)) {
+    inferred = ['Posterior', 'Quadríceps'];
+  }
+
+  // Fallback by primary muscle for generic compound names
+  if (inferred.length === 0) {
+    if (primaryMuscle === 'Peito' && !/crucifixo|voador|peck deck|crossover|cross over/.test(n)) {
+      inferred = ['Tríceps', 'Ombros'];
+    } else if (primaryMuscle === 'Costas' && !/encolhimento/.test(n)) {
+      inferred = ['Bíceps'];
+    }
+  }
+
+  return [...new Set(inferred)].filter(m => m && m !== primaryMuscle);
+}
+
+function getExerciseSecondaryMuscles(exObj) {
+  if (!exObj) return [];
+  const primary = exObj.muscle || '';
+  if (Array.isArray(exObj.secondaryMuscles)) {
+    return exObj.secondaryMuscles.filter(m => m && m !== primary);
+  }
+  return inferSecondaryMuscles(exObj.name || '', primary);
+}
+
+function getSessionMuscleStats() {
+  const sessionMuscles = {};
+  const heatMap = {};
+  let totalCompletedSets = 0;
+  let totalVolumeKg = 0;
+
+  if (!activeWorkout || !activeWorkout.exercises) {
+    return { sessionMuscles, heatMap, totalCompletedSets, totalVolumeKg };
+  }
+
+  const addHeat = (m, amount) => {
+    if (m === 'Pernas') {
+      ['Quadríceps', 'Posterior', 'Glúteos', 'Panturrilha'].forEach(legM => {
+        heatMap[legM] = (heatMap[legM] || 0) + amount;
+      });
+    } else {
+      heatMap[m] = (heatMap[m] || 0) + amount;
+    }
+  };
+
+  activeWorkout.exercises.forEach(item => {
+    const exObj = appData.exercises.find(e => e.id === item.exerciseId) || item;
+    const muscle = exObj.muscle || item.muscle || 'Outros';
+    const secondaryMuscles = getExerciseSecondaryMuscles(exObj);
+
+    if (sessionMuscles[muscle] === undefined) {
+      sessionMuscles[muscle] = 0;
+    }
+    secondaryMuscles.forEach(secM => {
+      if (sessionMuscles[secM] === undefined) {
+        sessionMuscles[secM] = 0;
+      }
+    });
+
+    (item.sets || []).forEach(s => {
+      if (s.completed) {
+        totalCompletedSets += 1;
+        const w = parseFloat(s.weightKg) || 0;
+        const r = parseInt(s.reps, 10) || 0;
+        totalVolumeKg += w * r;
+
+        sessionMuscles[muscle] += 1;
+        addHeat(muscle, 1);
+
+        secondaryMuscles.forEach(secM => {
+          sessionMuscles[secM] += 0.5;
+          addHeat(secM, 0.5);
+        });
+      }
+    });
+  });
+
+  return { sessionMuscles, heatMap, totalCompletedSets, totalVolumeKg };
+}
+
+function getMuscleHeatFill(setsCount) {
+  if (!setsCount || setsCount <= 0) return '#d4d4d8'; // neutral white/gray
+  if (setsCount < 1) return '#bae6fd'; // 0.5 set (synergist)
+  if (setsCount < 2) return '#93c5fd'; // 1 - 1.5 sets
+  if (setsCount < 3) return '#60a5fa'; // 2 - 2.5 sets
+  if (setsCount < 5) return '#3b82f6'; // 3 - 4.5 sets
+  return '#2563eb'; // 5+ sets (deep intense blue)
+}
+
+function renderMuscleBodySvg(heatMap, isMini = false) {
+  const f = (muscle) => getMuscleHeatFill(heatMap[muscle] || 0);
+  const strokeColor = '#18181b';
+  const strokeW = isMini ? '1.6' : '1.1';
+  const baseFill = '#a1a1aa';
+
+  return `
+    <svg viewBox="0 0 260 215" class="w-full h-auto select-none" aria-label="Mapa muscular frente e costas">
+      <!-- ==================== FRONT VIEW (cx = 65) ==================== -->
+      <g stroke="${strokeColor}" stroke-width="${strokeW}" stroke-linejoin="round" stroke-linecap="round">
+        <!-- Head & Neck -->
+        <ellipse cx="65" cy="18" rx="10" ry="12" fill="${baseFill}"/>
+        <path d="M59 29 L71 29 L73 37 L57 37 Z" fill="${baseFill}"/>
+
+        <!-- Shoulders (Front Delts) -->
+        <path d="M44 39 C35 40 31 48 33 57 L43 55 L46 42 Z" fill="${f('Ombros')}"/>
+        <path d="M86 39 C95 40 99 48 97 57 L87 55 L84 42 Z" fill="${f('Ombros')}"/>
+
+        <!-- Chest (Peito) -->
+        <path d="M46 40 L64 42 L64 62 C55 63 46 59 44 52 Z" fill="${f('Peito')}"/>
+        <path d="M84 40 L66 42 L66 62 C75 63 84 59 86 52 Z" fill="${f('Peito')}"/>
+
+        <!-- Biceps (Front Upper Arms) -->
+        <path d="M33 57 L43 56 L41 79 L32 78 Z" fill="${f('Bíceps')}"/>
+        <path d="M97 57 L87 56 L89 79 L98 78 Z" fill="${f('Bíceps')}"/>
+
+        <!-- Forearms & Hands (Neutral) -->
+        <path d="M32 79 L41 80 L37 104 L29 102 Z" fill="${baseFill}"/>
+        <path d="M98 79 L89 80 L93 104 L101 102 Z" fill="${baseFill}"/>
+        <ellipse cx="32" cy="110" rx="4" ry="6" fill="${baseFill}"/>
+        <ellipse cx="98" cy="110" rx="4" ry="6" fill="${baseFill}"/>
+
+        <!-- Abdominals (Abdômen) -->
+        <path d="M51 63 L64 63 L64 73 L51 73 Z" fill="${f('Abdômen')}"/>
+        <path d="M66 63 L79 63 L79 73 L66 73 Z" fill="${f('Abdômen')}"/>
+        <path d="M51 74 L64 74 L64 84 L52 84 Z" fill="${f('Abdômen')}"/>
+        <path d="M66 74 L79 74 L78 84 L66 84 Z" fill="${f('Abdômen')}"/>
+        <path d="M52 85 L64 85 L64 98 L55 98 Z" fill="${f('Abdômen')}"/>
+        <path d="M66 85 L78 85 L75 98 L66 98 Z" fill="${f('Abdômen')}"/>
+        <!-- Obliques -->
+        <path d="M44 55 L50 63 L51 96 L46 92 Z" fill="${f('Abdômen')}"/>
+        <path d="M86 55 L80 63 L79 96 L84 92 Z" fill="${f('Abdômen')}"/>
+
+        <!-- Pelvis / Hip (Neutral) -->
+        <path d="M46 94 L65 100 L84 94 L86 108 L65 114 L44 108 Z" fill="${baseFill}"/>
+
+        <!-- Quadriceps (Front Thighs) -->
+        <path d="M44 109 L63 114 L61 153 L47 151 C44 137 43 122 44 109 Z" fill="${f('Quadríceps')}"/>
+        <path d="M86 109 L67 114 L69 153 L83 151 C86 137 87 122 86 109 Z" fill="${f('Quadríceps')}"/>
+        <!-- Quad muscle division lines -->
+        <path d="M53 114 L54 148" fill="none" stroke="${strokeColor}" stroke-width="${isMini ? '1' : '0.8'}" opacity="0.6"/>
+        <path d="M77 114 L76 148" fill="none" stroke="${strokeColor}" stroke-width="${isMini ? '1' : '0.8'}" opacity="0.6"/>
+
+        <!-- Knees -->
+        <ellipse cx="54" cy="156" rx="6" ry="4" fill="${baseFill}"/>
+        <ellipse cx="76" cy="156" rx="6" ry="4" fill="${baseFill}"/>
+
+        <!-- Lower Legs / Calves (Front) -->
+        <path d="M48 160 L60 160 L58 197 L49 197 Z" fill="${f('Panturrilha')}"/>
+        <path d="M70 160 L82 160 L81 197 L72 197 Z" fill="${f('Panturrilha')}"/>
+
+        <!-- Feet -->
+        <path d="M48 198 L59 198 L60 206 L45 206 Z" fill="${baseFill}"/>
+        <path d="M71 198 L82 198 L85 206 L70 206 Z" fill="${baseFill}"/>
+      </g>
+
+      <!-- ==================== BACK VIEW (cx = 195) ==================== -->
+      <g stroke="${strokeColor}" stroke-width="${strokeW}" stroke-linejoin="round" stroke-linecap="round">
+        <!-- Head & Neck -->
+        <ellipse cx="195" cy="18" rx="10" ry="12" fill="${baseFill}"/>
+        <path d="M189 29 L201 29 L203 37 L187 37 Z" fill="${baseFill}"/>
+
+        <!-- Shoulders (Rear Delts) -->
+        <path d="M174 39 C165 40 161 48 163 57 L173 55 L176 42 Z" fill="${f('Ombros')}"/>
+        <path d="M216 39 C225 40 229 48 227 57 L217 55 L214 42 Z" fill="${f('Ombros')}"/>
+
+        <!-- Upper & Mid Back (Costas: Traps + Lats) -->
+        <path d="M187 36 L203 36 L214 42 L205 62 L195 66 L185 62 L176 42 Z" fill="${f('Costas')}"/>
+        <path d="M176 46 L194 66 L194 94 L178 90 C174 75 173 60 176 46 Z" fill="${f('Costas')}"/>
+        <path d="M214 46 L196 66 L196 94 L212 90 C216 75 217 60 214 46 Z" fill="${f('Costas')}"/>
+
+        <!-- Triceps (Back Upper Arms) -->
+        <path d="M163 57 L173 56 L171 79 L162 78 Z" fill="${f('Tríceps')}"/>
+        <path d="M227 57 L217 56 L219 79 L228 78 Z" fill="${f('Tríceps')}"/>
+
+        <!-- Forearms & Hands (Neutral) -->
+        <path d="M162 79 L171 80 L167 104 L159 102 Z" fill="${baseFill}"/>
+        <path d="M228 79 L219 80 L223 104 L231 102 Z" fill="${baseFill}"/>
+        <ellipse cx="162" cy="110" rx="4" ry="6" fill="${baseFill}"/>
+        <ellipse cx="228" cy="110" rx="4" ry="6" fill="${baseFill}"/>
+
+        <!-- Glutes (Glúteos) -->
+        <path d="M177 91 L194 94 L194 115 C184 116 175 110 174 102 Z" fill="${f('Glúteos')}"/>
+        <path d="M213 91 L196 94 L196 115 C206 116 215 110 216 102 Z" fill="${f('Glúteos')}"/>
+
+        <!-- Hamstrings (Posterior) -->
+        <path d="M175 110 L193 116 L191 154 L177 152 C174 138 173 124 175 110 Z" fill="${f('Posterior')}"/>
+        <path d="M215 110 L197 116 L199 154 L213 152 C216 138 217 124 215 110 Z" fill="${f('Posterior')}"/>
+
+        <!-- Calves (Panturrilha) -->
+        <path d="M178 156 L190 156 L188 197 L179 197 C175 182 175 168 178 156 Z" fill="${f('Panturrilha')}"/>
+        <path d="M200 156 L212 156 C215 168 215 182 211 197 L202 197 Z" fill="${f('Panturrilha')}"/>
+
+        <!-- Feet -->
+        <path d="M178 198 L189 198 L190 206 L175 206 Z" fill="${baseFill}"/>
+        <path d="M201 198 L212 198 L215 206 L200 206 Z" fill="${baseFill}"/>
+      </g>
+    </svg>
+  `;
+}
+
+function updateActiveWorkoutStatsBar() {
+  const { sessionMuscles, heatMap, totalCompletedSets, totalVolumeKg } = getSessionMuscleStats();
+
+  const volEl = document.getElementById('statsVolumeText');
+  if (volEl) {
+    const formattedVol = Number.isInteger(totalVolumeKg) ? totalVolumeKg : totalVolumeKg.toFixed(1);
+    volEl.innerText = `${formattedVol} kg`;
+  }
+
+  const setsEl = document.getElementById('statsSetsText');
+  if (setsEl) setsEl.innerText = String(totalCompletedSets);
+
+  const miniMap = document.getElementById('miniMuscleMapContainer');
+  if (miniMap) {
+    miniMap.innerHTML = renderMuscleBodySvg(heatMap, true);
+  }
+
+  // Also refresh modal if it is currently open
+  const modal = document.getElementById('muscleDistributionModal');
+  if (modal && !modal.classList.contains('hidden')) {
+    renderMuscleDistributionModalContent(sessionMuscles, heatMap);
+  }
+}
+
+function renderMuscleDistributionModalContent(sessionMuscles, heatMap) {
+  const modalMap = document.getElementById('modalMuscleMapContainer');
+  if (modalMap) {
+    modalMap.innerHTML = renderMuscleBodySvg(heatMap, false);
+  }
+
+  const listEl = document.getElementById('muscleDistributionList');
+  if (!listEl) return;
+
+  const entries = Object.entries(sessionMuscles).sort((a, b) => b[1] - a[1]);
+  if (entries.length === 0) {
+    listEl.innerHTML = `
+      <div class="py-6 text-center text-xs text-zinc-500">
+        Nenhum exercício adicionado nesta sessão ainda.
+      </div>
+    `;
+    return;
+  }
+
+  listEl.innerHTML = entries.map(([muscle, count]) => {
+    const formattedCount = Number.isInteger(count) ? String(count) : count.toFixed(1).replace('.', ',');
+    return `
+      <div class="flex items-center justify-between py-2.5 text-sm">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full ${count > 0 ? 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.7)]' : 'bg-zinc-700'}"></span>
+          <span class="${count > 0 ? 'text-white font-semibold' : 'text-zinc-300 font-medium'}">${escapeHtml(muscle)}</span>
+        </div>
+        <span class="font-mono font-bold ${count > 0 ? 'text-blue-400' : 'text-zinc-500'}">${formattedCount}</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function openMuscleDistributionModal() {
+  const { sessionMuscles, heatMap } = getSessionMuscleStats();
+  renderMuscleDistributionModalContent(sessionMuscles, heatMap);
+  openModal('muscleDistributionModal');
   initLucide();
 }
 
 function handleWeightInputLive(exIndex, setIndex, val) {
   updateSetData(exIndex, setIndex, 'weightKg', val);
-
-  if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
-  const exerciseId = activeWorkout.exercises[exIndex].exerciseId;
-  const prediction = predictRepsForWeight(exerciseId, val);
-  const banner = document.getElementById(`iaCoachBanner_${exIndex}`);
-
-  if (banner && prediction) {
-    banner.innerHTML = `
-      <div class="w-6 h-6 rounded-lg bg-zinc-800 text-white flex items-center justify-center shrink-0 border border-zinc-700">
-        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
-      </div>
-      <div class="flex-1">
-        <div class="flex items-center justify-between">
-          <span class="font-bold text-white text-[11px] uppercase tracking-wider">
-            IA Coach • Previsão em Tempo Real
-          </span>
-          <span class="text-[10px] font-mono text-zinc-200 bg-zinc-800 px-2 py-0.5 rounded border border-zinc-700">~${prediction.range} reps</span>
-        </div>
-        <p class="text-zinc-300 text-xs mt-1">Com <strong>${val}kg</strong> na máquina, busque <strong>${prediction.range} reps</strong> para atingir PSE 8 (2 repetições de reserva).</p>
-      </div>
-    `;
-    initLucide();
-  }
 }
 
 function getPseColorClass(pseVal) {
@@ -1900,6 +2224,7 @@ function updateSetData(exIndex, setIndex, field, value) {
   }
 
   saveActiveWorkoutState();
+  updateActiveWorkoutStatsBar();
 }
 
 function updateExerciseMachineSettings(exIndex, value) {
@@ -1914,16 +2239,29 @@ function updateExerciseMachineSettings(exIndex, value) {
   }
 
   saveActiveWorkoutState();
+  updateActiveWorkoutStatsBar();
 }
 
 function toggleSetCompleted(exIndex, setIndex) {
   if (!activeWorkout || !activeWorkout.exercises[exIndex]) return;
-  const set = activeWorkout.exercises[exIndex].sets[setIndex];
+  const exItem = activeWorkout.exercises[exIndex];
+  const set = exItem.sets[setIndex];
   if (!set) return;
 
   set.completed = !set.completed;
 
   if (set.completed) {
+    // Auto-fill from per-set progression suggestion if inputs were left on placeholder
+    const lastSessionSets = getLastSessionSets(exItem.exerciseId);
+    const prevSet = lastSessionSets[setIndex] || null;
+    const suggestion = getSmartSetSuggestion(exItem.exerciseId, prevSet);
+    if (set.weightKg === '' && suggestion.suggestedWeight !== '') {
+      set.weightKg = suggestion.suggestedWeight;
+    }
+    if (set.reps === '' && suggestion.suggestedReps !== '') {
+      set.reps = suggestion.suggestedReps;
+    }
+
     startRestTimer(90);
   }
 
@@ -1939,8 +2277,8 @@ function addSetToExercise(exIndex) {
 
   sets.push({
     setNumber: sets.length + 1,
-    weightKg: lastSet ? lastSet.weightKg : '',
-    reps: lastSet ? lastSet.reps : '',
+    weightKg: '',
+    reps: '',
     pse: lastSet ? lastSet.pse : '8',
     completed: false
   });
@@ -2008,6 +2346,7 @@ function addExerciseToActiveWorkout(exerciseId) {
   if (!exObj || !activeWorkout) return;
 
   const lastPerf = getLastPerformance(exerciseId);
+  const lastSessionSets = getLastSessionSets(exerciseId);
 
   activeWorkout.exercises.push({
     exerciseId: exObj.id,
@@ -2017,11 +2356,16 @@ function addExerciseToActiveWorkout(exerciseId) {
     machineSettings: exObj.machineSettings || '',
     lastPerformance: lastPerf,
     notes: '',
-    sets: [
-      { setNumber: 1, weightKg: lastPerf ? lastPerf.weightKg : '', reps: lastPerf ? lastPerf.reps : '', pse: lastPerf ? lastPerf.pse : '8', completed: false },
-      { setNumber: 2, weightKg: lastPerf ? lastPerf.weightKg : '', reps: lastPerf ? lastPerf.reps : '', pse: lastPerf ? lastPerf.pse : '8', completed: false },
-      { setNumber: 3, weightKg: lastPerf ? lastPerf.weightKg : '', reps: lastPerf ? lastPerf.reps : '', pse: lastPerf ? lastPerf.pse : '8', completed: false }
-    ]
+    sets: [1, 2, 3].map(i => {
+      const prevSet = lastSessionSets[i - 1] || null;
+      return {
+        setNumber: i,
+        weightKg: '',
+        reps: '',
+        pse: prevSet ? prevSet.pse : (lastPerf ? lastPerf.pse : '8'),
+        completed: false
+      };
+    })
   });
 
   saveActiveWorkoutState();
@@ -2521,27 +2865,67 @@ async function deleteRoutine(id) {
 // EXERCISES CATALOG
 // -------------------------------------------------------------
 
+let secondaryMusclesManuallyEdited = false;
+
+function renderSecondaryMusclesSelector(selectedMuscles = [], primaryMuscle = '') {
+  const container = document.getElementById('exerciseSecondaryMusclesContainer');
+  if (!container) return;
+
+  container.innerHTML = SECONDARY_MUSCLE_OPTIONS
+    .filter(m => m !== primaryMuscle)
+    .map(m => {
+      const isChecked = selectedMuscles.includes(m);
+      return `
+        <label class="cursor-pointer select-none">
+          <input type="checkbox" name="secondaryMuscle" value="${m}" ${isChecked ? 'checked' : ''} onchange="secondaryMusclesManuallyEdited = true; this.nextElementSibling.className = this.checked ? 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/50 transition-all' : 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200 transition-all'" class="sr-only">
+          <span class="${isChecked ? 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-500/50 transition-all' : 'inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200 transition-all'}">${m}</span>
+        </label>
+      `;
+    }).join('');
+}
+
+function getSelectedSecondaryMusclesFromModal() {
+  return Array.from(document.querySelectorAll('#exerciseSecondaryMusclesContainer input[name="secondaryMuscle"]:checked'))
+    .map(el => el.value);
+}
+
 function openCreateExerciseModal(editId = null) {
   document.getElementById('exerciseForm').reset();
   document.getElementById('exerciseEditId').value = editId || '';
+  secondaryMusclesManuallyEdited = !!editId;
+
+  const nameInput = document.getElementById('exerciseNameInput');
+  const muscleInput = document.getElementById('exerciseMuscleInput');
+  const autoUpdateSecondary = () => {
+    if (!secondaryMusclesManuallyEdited) {
+      const inferred = inferSecondaryMuscles(nameInput.value, muscleInput.value);
+      renderSecondaryMusclesSelector(inferred, muscleInput.value);
+    } else {
+      renderSecondaryMusclesSelector(getSelectedSecondaryMusclesFromModal(), muscleInput.value);
+    }
+  };
+  nameInput.oninput = autoUpdateSecondary;
+  muscleInput.onchange = autoUpdateSecondary;
   
   const title = document.getElementById('exerciseModalTitle');
   if (editId) {
     title.innerHTML = '<i data-lucide="edit-2" class="w-5 h-5 text-zinc-300"></i> Editar Exercício';
     const ex = appData.exercises.find(e => e.id === editId);
     if (ex) {
-      document.getElementById('exerciseNameInput').value = ex.name || '';
-      document.getElementById('exerciseMuscleInput').value = ex.muscle || 'Peito';
+      nameInput.value = ex.name || '';
+      muscleInput.value = ex.muscle || 'Peito';
       document.getElementById('exerciseEquipmentInput').value = ex.equipment || 'Máquina';
       document.getElementById('exerciseMachineSettingsInput').value = ex.machineSettings || '';
       document.getElementById('exerciseNotesInput').value = ex.notes || '';
       document.getElementById('exerciseTargetRepMinInput').value = ex.targetRepMin || 8;
       document.getElementById('exerciseTargetRepMaxInput').value = ex.targetRepMax || 12;
+      renderSecondaryMusclesSelector(getExerciseSecondaryMuscles(ex), ex.muscle || 'Peito');
     }
   } else {
     title.innerHTML = '<i data-lucide="dumbbell" class="w-5 h-5 text-zinc-300"></i> Novo Exercício';
     document.getElementById('exerciseTargetRepMinInput').value = 8;
     document.getElementById('exerciseTargetRepMaxInput').value = 12;
+    renderSecondaryMusclesSelector([], muscleInput.value || 'Peito');
   }
 
   openModal('exerciseModal');
@@ -2553,6 +2937,7 @@ async function handleSaveExercise(e) {
   const editId = document.getElementById('exerciseEditId').value;
   const name = document.getElementById('exerciseNameInput').value.trim();
   const muscle = document.getElementById('exerciseMuscleInput').value;
+  const secondaryMuscles = getSelectedSecondaryMusclesFromModal().filter(m => m !== muscle);
   const equipment = document.getElementById('exerciseEquipmentInput').value;
   const machineSettings = document.getElementById('exerciseMachineSettingsInput').value.trim();
   const notes = document.getElementById('exerciseNotesInput').value.trim();
@@ -2568,6 +2953,7 @@ async function handleSaveExercise(e) {
         ...appData.exercises[idx],
         name,
         muscle,
+        secondaryMuscles,
         equipment,
         machineSettings,
         notes,
@@ -2581,6 +2967,7 @@ async function handleSaveExercise(e) {
       id: 'ex_' + Date.now(),
       name,
       muscle,
+      secondaryMuscles,
       equipment,
       machineSettings,
       notes,
@@ -2597,6 +2984,7 @@ async function handleSaveExercise(e) {
   renderExercisesCatalog();
   renderRoutinesList();
   populateHistoryExerciseSelect();
+  updateActiveWorkoutStatsBar();
 }
 
 async function deleteExercise(id) {
@@ -2716,6 +3104,22 @@ function getLastPerformance(exerciseId) {
     }
   }
   return null;
+}
+
+function getLastSessionSets(exerciseId) {
+  if (!appData.history || appData.history.length === 0) return [];
+
+  for (let i = appData.history.length - 1; i >= 0; i--) {
+    const workout = appData.history[i];
+    const exMatch = workout.exercises?.find(e => e.exerciseId === exerciseId);
+    if (exMatch && exMatch.sets && exMatch.sets.length > 0) {
+      const completedSets = exMatch.sets.filter(s => s.completed !== false && (s.weightKg > 0 || s.reps > 0));
+      if (completedSets.length > 0) {
+        return completedSets;
+      }
+    }
+  }
+  return [];
 }
 
 // -------------------------------------------------------------

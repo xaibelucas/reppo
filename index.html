@@ -808,7 +808,7 @@
     </div>
 
     <!-- FLOATING REST TIMER WIDGET (Centered on mobile) -->
-    <div id="floatingRestTimer" class="hidden fixed bottom-20 md:bottom-6 left-3 right-3 sm:left-auto sm:right-6 sm:w-80 z-50 rounded-2xl p-3.5 rest-timer-box text-white transition-all shadow-2xl">
+    <div id="floatingRestTimer" class="hidden fixed bottom-20 md:bottom-6 left-3 right-3 sm:left-auto sm:right-6 sm:w-80 z-[60] rounded-2xl p-3.5 rest-timer-box text-white transition-all shadow-2xl">
       <div class="flex items-center justify-between mb-2">
         <div class="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
           <i data-lucide="timer" class="w-4 h-4 text-zinc-400"></i>
@@ -1083,6 +1083,27 @@
             </button>
           </div>
         </div>
+
+        <!-- Compact Workout Stats + Clickable Muscle Distribution Thumbnail -->
+        <div class="grid grid-cols-4 items-center gap-2 pt-2.5 border-t border-zinc-800/80">
+          <div>
+            <span class="block text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Duração</span>
+            <span id="statsDurationText" class="text-xs sm:text-sm font-mono font-bold text-blue-400">00:00:00</span>
+          </div>
+          <div>
+            <span class="block text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Volume</span>
+            <span id="statsVolumeText" class="text-xs sm:text-sm font-mono font-bold text-white">0 kg</span>
+          </div>
+          <div>
+            <span class="block text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Séries</span>
+            <span id="statsSetsText" class="text-xs sm:text-sm font-mono font-bold text-white">0</span>
+          </div>
+          <div class="flex justify-end">
+            <button type="button" onclick="openMuscleDistributionModal()" title="Ver Distribuição Muscular" class="group flex items-center gap-1 px-2 py-1 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 hover:border-blue-500/50 transition-all active:scale-95">
+              <div id="miniMuscleMapContainer" class="w-12 h-10 flex items-center justify-center"></div>
+            </button>
+          </div>
+        </div>
       </div>
 
       <!-- Exercises in Active Workout (Scrollable Body) -->
@@ -1157,6 +1178,15 @@
               <option value="Peso Corporal">Peso Corporal</option>
               <option value="Outro">Outro</option>
             </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-zinc-300 uppercase mb-1.5">
+            Músculos Secundários / Auxiliares <span class="text-zinc-500 font-normal normal-case">(0,5 série por série concluída)</span>
+          </label>
+          <div id="exerciseSecondaryMusclesContainer" class="flex flex-wrap gap-1.5">
+            <!-- Populated dynamically -->
           </div>
         </div>
 
@@ -1442,6 +1472,39 @@
     </div>
   </div>
 
+  <!-- 6B. MODAL: DISTRIBUIÇÃO MUSCULAR (MAPA ANATÔMICO) -->
+  <div id="muscleDistributionModal" onclick="if(event.target === this) closeModal('muscleDistributionModal')" class="hidden fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4">
+    <div class="bg-zinc-950 border-t sm:border border-zinc-800 rounded-t-3xl sm:rounded-2xl w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden shadow-2xl fade-in safe-bottom">
+      <!-- Handle + Header -->
+      <div class="pt-2.5 pb-3 px-5 border-b border-zinc-800/80">
+        <div class="w-10 h-1 rounded-full bg-zinc-700 mx-auto mb-3 sm:hidden"></div>
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-white">Distribuição Muscular</h3>
+          <button onclick="closeModal('muscleDistributionModal')" class="text-zinc-400 hover:text-white p-1 rounded-lg hover:bg-zinc-800 transition-colors">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Body SVG + Session Muscle List -->
+      <div class="p-5 overflow-y-auto space-y-5">
+        <div class="bg-zinc-900/60 border border-zinc-800/80 rounded-2xl p-4 flex items-center justify-center">
+          <div id="modalMuscleMapContainer" class="w-full max-w-[280px]"></div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between text-[11px] uppercase tracking-wider text-zinc-400 font-semibold pb-2 border-b border-zinc-800">
+            <span>Músculo</span>
+            <span>Séries Concluídas</span>
+          </div>
+          <div id="muscleDistributionList" class="divide-y divide-zinc-800/60 mt-1">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 7. MODAL: BACKUP E DADOS (EXPORT/IMPORT) -->
   <div id="backupModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="card-opaque rounded-2xl w-full max-w-md p-6 shadow-2xl fade-in border border-zinc-800">
@@ -1659,7 +1722,7 @@
   </div>
 
   <!-- TOAST NOTIFICATION CONTAINER -->
-  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div id="toastContainer" class="fixed top-4 right-4 z-[70] flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- APP SCRIPT -->
   <script src="app.js?v=2.6"></script>
